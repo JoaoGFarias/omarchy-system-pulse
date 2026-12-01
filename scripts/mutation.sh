@@ -7,9 +7,11 @@
 #              printed at the end is then the only output)
 #
 # How it works:
-#   * Stryker is installed with pinned versions into a mktemp -d workspace
-#     OUTSIDE the repo, so the plugin folder never gets node_modules, a
-#     lockfile or symlinks (omarchy plugin validate rejects symlinks).
+#   * Stryker and all its dependencies are installed with `npm ci` from
+#     scripts/mutation-deps/package-lock.json into a mktemp -d workspace
+#     OUTSIDE the repo, so the plugin folder never gets node_modules or
+#     symlinks (omarchy plugin validate rejects symlinks). To upgrade, edit
+#     that package.json and run `npm install --package-lock-only` there.
 #   * SysmonModel.js is copied into <workspace>/proj with its QML-only first
 #     line (.pragma library) blanked to "//" plus spaces (same length), and
 #     test/ and testlib/ are copied beside it so relative paths still work.
@@ -21,8 +23,6 @@
 #     file, line:col, mutator, original -> replacement.
 # Needs Node >= 22, npm and network access (first install only, per run).
 set -euo pipefail
-
-STRYKER_VERSION=10.1.1
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 out=${MUTATION_OUT:-}
@@ -39,9 +39,10 @@ trap 'rm -rf "$work"' EXIT
 
 proj=$work/proj
 mkdir -p "$proj"
-(cd "$work" && npm init -y >/dev/null \
-  && npm install --no-audit --no-fund --save-exact --loglevel=error \
-       "@stryker-mutator/core@$STRYKER_VERSION")
+# Install exactly what the committed lockfile says, so a new release (or a slow
+# registry) of a transitive dependency cannot change or break the run.
+cp "$here/scripts/mutation-deps/package.json" "$here/scripts/mutation-deps/package-lock.json" "$work/"
+(cd "$work" && npm ci --no-audit --no-fund --loglevel=error)
 
 # Blank the QML-only pragma line with the same number of characters.
 awk 'NR==1 && /^\.pragma/ { s="//"; for (i=3;i<=length($0);i++) s=s " "; print s; next } { print }' \
